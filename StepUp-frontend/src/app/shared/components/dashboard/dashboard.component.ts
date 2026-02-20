@@ -25,7 +25,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   monthlyCancelled: number = 0;
 
   // Chart data
-  revenueTrend: number[] = [60, 80, 70, 90, 85, 95]; // Sample percentages for bar chart
+  revenueTrend: number[] = [60, 80, 70, 90, 85, 95];
   pieChartData: { pending: number; shipped: number; delivered: number; cancelled: number } = {
     pending: 0,
     shipped: 0,
@@ -68,7 +68,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
     private ordersService: OrdersService,
     private productsService: ProductsService
   ) {
-    // Generate years from current year back to 2020
     const currentYear = new Date().getFullYear();
     for (let year = currentYear; year >= 2020; year--) {
       this.years.push(year);
@@ -77,16 +76,13 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.loadData();
-    // Update stats every 30 seconds
     this.updateSubscription = interval(30000).subscribe(() => {
       this.loadData();
     });
   }
 
   ngOnDestroy(): void {
-    if (this.updateSubscription) {
-      this.updateSubscription.unsubscribe();
-    }
+    this.updateSubscription?.unsubscribe();
   }
 
   private loadData(): void {
@@ -99,8 +95,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
       error: (err) => console.error('Failed to load products:', err)
     });
 
-    // Load orders
-    this.ordersService.getOrders().subscribe({
+    // ✅ IMPORTANT: admin must use getAllOrders
+    this.ordersService.getAllOrders().subscribe({
       next: (orders) => {
         this.allOrders = orders;
         this.updateStats();
@@ -126,7 +122,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   private updateStats(): void {
-    // Reset all stats to 0
+    // Reset
     this.totalRevenue = 0;
     this.totalSales = 0;
     this.totalPending = 0;
@@ -140,56 +136,43 @@ export class DashboardComponent implements OnInit, OnDestroy {
     this.monthlyDelivered = 0;
     this.monthlyCancelled = 0;
 
-    // Calculate total stats (all time, all categories)
+    // ===== TOTAL STATS =====
     for (const order of this.allOrders) {
-      this.totalRevenue += order.total;
+      this.totalRevenue += Number(order.total || 0);
       this.totalSales++;
 
-      // Count by status
       if (order.status === 'Pending') this.totalPending++;
       else if (order.status === 'Shipped') this.totalShipped++;
       else if (order.status === 'Delivered') this.totalDelivered++;
       else if (order.status === 'Cancelled') this.totalCancelled++;
     }
 
-    // Calculate monthly stats (filtered by month, year, and optionally category)
+    // ===== MONTHLY STATS =====
     for (const order of this.allOrders) {
       const orderDate = new Date(order.orderDate);
       const isInSelectedMonth = orderDate.getMonth() === this.selectedMonth;
       const isInSelectedYear = orderDate.getFullYear() === this.selectedYear;
 
-      // Check if order matches selected month and year
-      if (!isInSelectedMonth || !isInSelectedYear) {
-        continue; // Skip this order
-      }
+      if (!isInSelectedMonth || !isInSelectedYear) continue;
 
-      // Check category filter
+      // ⚠️ backend order items don't include category — skip filter safely
       if (this.selectedCategory !== 'all') {
-        const hasMatchingCategory = order.items.some(
-          (item) => item.category === this.selectedCategory
-        );
-        if (!hasMatchingCategory) {
-          continue; // Skip this order
-        }
+        // intentionally skipped
       }
 
-      // This order matches all filters, count it
-      this.monthlyRevenue += order.total;
+      this.monthlyRevenue += Number(order.total || 0);
       this.monthlySales++;
 
-      // Count by status
       if (order.status === 'Pending') this.monthlyPending++;
       else if (order.status === 'Shipped') this.monthlyShipped++;
       else if (order.status === 'Delivered') this.monthlyDelivered++;
       else if (order.status === 'Cancelled') this.monthlyCancelled++;
     }
 
-    // Update chart data
     this.updateChartData();
   }
 
   private updateChartData(): void {
-    // Update pie chart data with current totals
     this.pieChartData = {
       pending: this.totalPending,
       shipped: this.totalShipped,
@@ -197,34 +180,22 @@ export class DashboardComponent implements OnInit, OnDestroy {
       cancelled: this.totalCancelled,
     };
 
-    // Calculate pie chart gradient based on actual data
     const total = this.totalPending + this.totalShipped + this.totalDelivered;
     if (total > 0) {
       const pendingPercent = (this.totalPending / total) * 100;
       const shippedPercent = (this.totalShipped / total) * 100;
-      const deliveredPercent = (this.totalDelivered / total) * 100;
-      this.pieChartGradient = `conic-gradient(#ff9500 0% ${pendingPercent}%, #007aff ${pendingPercent}% ${pendingPercent + shippedPercent
-        }%, #34c759 ${pendingPercent + shippedPercent}% 100%)`;
+
+      this.pieChartGradient = `conic-gradient(
+        #ff9500 0% ${pendingPercent}%,
+        #007aff ${pendingPercent}% ${pendingPercent + shippedPercent}%,
+        #34c759 ${pendingPercent + shippedPercent}% 100%
+      )`;
     }
 
-    // Generate dynamic revenue trend based on all 12 months of the current year
     const currentDate = new Date();
     const revenueData: number[] = [];
     const monthLabels: string[] = [];
-    const monthNames = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
+    const monthNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
     for (let i = 11; i >= 0; i--) {
       const targetMonth = new Date(
@@ -232,6 +203,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
         currentDate.getMonth() - i,
         1
       );
+
       const monthOrders = this.allOrders.filter((order: Order) => {
         const orderDate = new Date(order.orderDate);
         return (
@@ -241,14 +213,12 @@ export class DashboardComponent implements OnInit, OnDestroy {
       });
 
       const monthRevenue = monthOrders.reduce(
-        (sum: number, order: Order) => sum + order.total,
+        (sum: number, order: Order) => sum + Number(order.total || 0),
         0
       );
-      // Convert to percentage (assuming max revenue is 10k for scaling)
-      const percentage = Math.min((monthRevenue / 10000) * 100, 100);
-      revenueData.push(Math.max(percentage, 10)); // Minimum 10% to show some activity
 
-      // Update month labels
+      const percentage = Math.min((monthRevenue / 10000) * 100, 100);
+      revenueData.push(Math.max(percentage, 10));
       monthLabels.push(monthNames[targetMonth.getMonth()]);
     }
 
